@@ -275,6 +275,30 @@ test("Groq offers relative volume for paraphrases and keeps absolute and compoun
   }
 });
 
+test("fully raising or lowering volume selects the requested endpoint on supported clients", async () => {
+  const cases = [
+    ["Increase the volume fully", "media", 100],
+    ["Raise my ringer volume all the way up", "ring", 100],
+    ["Set the alarm volume to maximum", "alarm", 100],
+    ["Turn up the media volume to 100 percent", "media", 100],
+    ["Decrease the volume fully", "media", 0],
+    ["Decrease the volume full", "media", 0],
+    ["Lower my alarm volume all the way down", "alarm", 0]
+  ] as const;
+  for (const [text, stream, percent] of cases) {
+    for (const actionVersion of [2, 6] as const) {
+      const provider = new GroqProvider(CONFIG, async (_, init) => {
+        assert.ok(init?.body instanceof FormData);
+        return Response.json({ ...TRANSCRIPT, text });
+      }, new Runtime());
+      const result = await provider.select({ kind: "audio", bytes: createPcmWav(), mimeType: "audio/wav", actionVersion }, NOW);
+      assert.deepEqual(parseFunctionSelection(result.selection, actionVersion), {
+        type: "action", action: "set_volume", args: { stream, percent }
+      });
+    }
+  }
+});
+
 test("exact spoken music and torch commands skip classification while compound and negated requests do not", async () => {
   const cases = [
     ["Turn on the flash light.", { name: "flashlight", args: { on: true } }],

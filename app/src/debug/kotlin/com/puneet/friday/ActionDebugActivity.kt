@@ -53,8 +53,8 @@ class ActionDebugActivity : Activity() {
     private var selectedTool: Tool? = null
     private var selectedMode = RingerMode.NORMAL
     private var activeDialog: Dialog? = null
-    private var resumed = false
-    private var requestGeneration = 0
+    @Volatile private var resumed = false
+    @Volatile private var requestGeneration = 0
     private var busy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,15 +89,17 @@ class ActionDebugActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        executor.resumeVolumePanel()
     }
 
     override fun onPause() {
         resumed = false
-        cancelPendingAction()
+        if (!executor.awaitingVolumePanel) cancelPendingAction()
         super.onPause()
     }
 
     override fun onDestroy() {
+        executor.cancelVolumePanel()
         worker.shutdownNow()
         super.onDestroy()
     }
@@ -343,6 +345,8 @@ class ActionDebugActivity : Activity() {
     }
 
     private fun finishPreparation(ready: AndroidActionExecutor.Preparation.Ready) {
+        val generation = requestGeneration
+        if (executor.startMediaVolume(ready.action, worker, { resumed && generation == requestGeneration }, ::showResult)) return
         val target = ready.confirmationTarget
         if (target == null) {
             showResult(ready.run())

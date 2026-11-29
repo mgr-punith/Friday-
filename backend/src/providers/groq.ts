@@ -419,6 +419,13 @@ function exactDeviceRequest(text: string, version: NonNullable<CommandInput["act
       ?? /^(?:skip to |go to )?(?:the )?(next|previous) (?:song|track)$/.exec(words);
     if (operation) return { name: "control_media", args: { operation: operation[1] } };
   }
+  const maximumVolume = /^(?:set|raise|increase|turn up) (?:(?:the|my) )?(?:(media|ring|ringer|alarm) )?volume (?:full(?:y)?|all the way(?: up)?|to (?:full|(?:the )?(?:max|maximum)|100\s*(?:%|percent|per cent)))$/.exec(words);
+  const minimumVolume = /^(?:lower|decrease|reduce|turn down) (?:(?:the|my) )?(?:(media|ring|ringer|alarm) )?volume (?:full(?:y)?|all the way(?: down)?|to (?:zero|(?:the )?(?:min|minimum)|0\s*(?:%|percent|per cent)))$/.exec(words);
+  const endpoint = maximumVolume ?? minimumVolume;
+  if (endpoint) {
+    const stream = endpoint[1];
+    return { name: "set_volume", args: { stream: stream === "ringer" ? "ring" : stream ?? "media", percent: maximumVolume ? 100 : 0 } };
+  }
   if (version >= 6) {
     const adjustment = /^(raise|increase|lower|decrease|reduce) (?:(?:the|my) )?(?:(media|ring|ringer|alarm) )?volume(?: by (\d{1,3})\s*(?:%|percent|per cent))?$/.exec(words);
     if (adjustment) {

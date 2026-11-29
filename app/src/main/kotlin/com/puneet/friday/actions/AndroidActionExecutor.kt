@@ -24,9 +24,27 @@ import android.service.media.MediaBrowserService
 import android.view.KeyEvent
 import android.view.View
 import java.util.Locale
+import java.util.concurrent.Executor
 
 /** Resolves names locally on a worker; runs Android effects only from the visible UI. */
 class AndroidActionExecutor(private val activity: Activity) {
+    private var afterVolumePanel: (() -> Unit)? = null
+    val awaitingVolumePanel: Boolean get() = afterVolumePanel != null
+
+    fun resumeVolumePanel() {
+        val complete = afterVolumePanel ?: return
+        afterVolumePanel = null
+        VolumePanel.cancel(activity)
+        complete()
+    }
+
+    fun cancelVolumePanel() {
+        afterVolumePanel = null
+        VolumePanel.cancel(activity)
+    }
+    private companion object {
+        val mediaVolumeLock = Any()
+    }
     sealed interface Preparation {
         /** Invoke on the UI thread after any user choice or confirmation. */
         data class Ready(
@@ -387,7 +405,7 @@ class AndroidActionExecutor(private val activity: Activity) {
         return ActionResult.MediaRequest(operation.requested)
     }
 
-    private fun guarded(action: PhoneAction, effect: () -> ActionResult): ActionResult {
+    private fun actionPrecondition(action: PhoneAction): ActionResult? {
         if (DeviceLock.requiresUnlock(activity, action)) return ActionResult.NeedsUnlock
         action.validationError()?.let { return ActionResult.Failed(it) }
         if (Looper.myLooper() != Looper.getMainLooper()) {
@@ -398,6 +416,11 @@ class AndroidActionExecutor(private val activity: Activity) {
         ) {
             return ActionResult.Failed("Open Friday to do that")
         }
+        return null
+    }
+
+    private fun guarded(action: PhoneAction, effect: () -> ActionResult): ActionResult {
+        actionPrecondition(action)?.let { return it }
         return try {
             effect()
         } catch (_: SecurityException) {
@@ -545,7 +568,65 @@ class AndroidActionExecutor(private val activity: Activity) {
         }
     }
 
-    private fun changeVolume(volume: VolumeStream, percent: Int, direction: VolumeDirection? = null): ActionResult {
+    /** Volume keys follow the foreground activity. Check it before scheduling and stop on dismissal. */
+    fun startMediaVolume(action: PhoneAction, worker: Executor, current: () -> Boolean, done: (ActionResult) -> Unit): Boolean {
+        val percent: Int
+        val direction: VolumeDirection?
+        when (action) {
+            is PhoneAction.SetVolume -> {
+                if (action.stream != VolumeStream.MEDIA) return false
+                percent = action.percent
+                direction = null
+            }
+            is PhoneAction.AdjustVolume -> {
+                if (action.stream != VolumeStream.MEDIA) return false
+                percent = action.percent
+                direction = action.direction
+            }
+            else -> return false
+        }
+        actionPrecondition(action)?.let { done(it); return true }
+        activity.volumeControlStream = AudioManager.STREAM_MUSIC
+        worker.execute {
+            val allowed = { current() && !Thread.currentThread().isInterrupted && !DeviceLock.isLocked(activity) }
+            var panelLevels: Pair<Int, Int>? = null
+            val result = synchronized(mediaVolumeLock) {
+                if (!allowed()) return@synchronized ActionResult.NeedsUnlock
+                try {
+                    changeVolume(VolumeStream.MEDIA, percent, direction, allowed) { before, target ->
+                        panelLevels = before to target
+                    }
+                } catch (_: SecurityException) {
+                    permissionAfterFailure(action)
+                } catch (_: RuntimeException) {
+                    ActionResult.Failed("Media volume unavailable")
+                }
+            }
+            activity.runOnUiThread {
+                if (!current()) return@runOnUiThread
+                val levels = panelLevels
+                if (levels != null && VolumePanel.available(activity) && VolumePanel.open(activity, levels.first, levels.second)) {
+                    afterVolumePanel = {
+                        if (current()) {
+                            val audio = activity.getSystemService(AudioManager::class.java)
+                            if (DeviceLock.isLocked(activity) || audio == null) done(ActionResult.NeedsUnlock)
+                            else {
+                                val stream = AudioManager.STREAM_MUSIC
+                                val min = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
+                                val max = audio.getStreamMaxVolume(stream)
+                                done(if (max <= min) result else volumeResult(VolumeStream.MEDIA, direction, VolumeRange(min, max),
+                                    levels.first, levels.second, audio.getStreamVolume(stream)))
+                            }
+                        }
+                    }
+                } else done(result)
+            }
+        }
+        return true
+    }
+
+    private fun changeVolume(volume: VolumeStream, percent: Int, direction: VolumeDirection? = null,
+        currentRequest: (() -> Boolean)? = null, panel: ((Int, Int) -> Unit)? = null): ActionResult {
         val audio = activity.getSystemService(AudioManager::class.java)
             ?: return ActionResult.Failed("Volume controls unavailable")
         if (audio.isVolumeFixed) return ActionResult.Failed("Volume can't be changed")
@@ -558,27 +639,47 @@ class AndroidActionExecutor(private val activity: Activity) {
         val maximum = audio.getStreamMaxVolume(stream)
         if (maximum <= minimum) return ActionResult.Failed("Volume can't be changed")
         val range = VolumeRange(minimum, maximum)
-        if (direction == null) {
-            val requested = range.levelFor(percent)
-            audio.setStreamVolume(stream, requested, 0)
-            if (audio.getStreamVolume(stream) != requested) return ActionResult.Failed("Volume didn't change")
-            return ActionResult.Success("${volume.label} volume set to ${range.percentAt(requested)}%")
-        }
-
         val current = audio.getStreamVolume(stream)
-        val atLimit = if (direction == VolumeDirection.UP) current >= maximum else current <= minimum
-        if (atLimit) {
+        val requested = if (direction == null) range.levelFor(percent) else range.adjustedLevel(current, direction, percent)
+        if (direction == VolumeDirection.UP && current >= maximum || direction == VolumeDirection.DOWN && current <= minimum) {
             val endpoint = if (direction == VolumeDirection.UP) "maximum" else "minimum"
             return ActionResult.Success("${volume.label} volume is already at $endpoint")
         }
-        val requested = range.adjustedLevel(current, direction, percent)
-        if (requested == current.coerceIn(minimum, maximum)) {
+        if (direction != null && requested == current.coerceIn(minimum, maximum)) {
             return ActionResult.Failed("$percent% is too small to change ${volume.wireName} volume")
         }
         audio.setStreamVolume(stream, requested, 0)
-        val applied = audio.getStreamVolume(stream)
-        if (applied == current) return ActionResult.Failed("${volume.label} volume stayed at ${range.percentAt(current)}%")
-        return ActionResult.Success("${volume.label} volume is ${range.percentAt(applied)}%")
+        var applied = audio.getStreamVolume(stream)
+        if (applied == current && applied != requested) {
+            // Reapply the original target once. Recalculating a relative change could add it twice.
+            if (volume == VolumeStream.MEDIA && requested == 0) {
+                audio.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0)
+            } else {
+                audio.setStreamVolume(stream, requested, 0)
+            }
+            applied = audio.getStreamVolume(stream)
+        }
+        if (applied != requested && applied == current && volume == VolumeStream.MEDIA && currentRequest != null) {
+            if (panel != null && VolumePanel.available(activity)) panel(current, requested)
+            else {
+                ShizukuVolume.adjust(activity.applicationContext, audio, requested, currentRequest)
+                applied = audio.getStreamVolume(stream)
+            }
+        }
+        return volumeResult(volume, direction, range, current, requested, applied)
+    }
+
+    private fun volumeResult(volume: VolumeStream, direction: VolumeDirection?, range: VolumeRange,
+        current: Int, requested: Int, applied: Int): ActionResult {
+        if (applied != requested) {
+            val appliedPercent = range.percentAt(applied)
+            if (applied == current) {
+                return ActionResult.Failed("${volume.label} volume stayed at $appliedPercent%")
+            }
+            return ActionResult.Failed("${volume.label} volume reached $appliedPercent%")
+        }
+        val level = range.percentAt(applied)
+        return ActionResult.Success(if (direction == null) "${volume.label} volume set to $level%" else "${volume.label} volume is $level%")
     }
 
     private fun openSettings(action: PhoneAction.OpenSettings): ActionResult {

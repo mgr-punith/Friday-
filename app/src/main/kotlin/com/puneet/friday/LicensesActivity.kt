@@ -17,6 +17,7 @@ class LicensesActivity : Activity() {
             Triple("Geist", "SIL Open Font License", "licenses/geist.txt"),
             Triple("AndroidX Credential Manager", "Apache 2.0", "licenses/apache-2.0.txt"),
             Triple("Kotlin", "Apache 2.0", "licenses/apache-2.0.txt"),
+            Triple("Shizuku API", "MIT License", "licenses/shizuku.txt"),
             Triple("Google Identity", "Android SDK License", "licenses/google-identity.txt"),
             Triple("Untitled UI icons", "Untitled UI License", "licenses/untitled-ui.txt"),
         ) + DebugTools.licenseAssets().map { (name, file) -> Triple(name, "Third-party notices", file) }

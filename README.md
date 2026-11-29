@@ -13,7 +13,9 @@ Friday is a native Android voice assistant for quick phone tasks. It sends one s
 - Say “Pause music,” “Resume music,” “Next track,” or “Previous track,” including while the phone is locked. Friday sends media controls without opening the player. For Previous, Friday seeks to the start, then skips back through one identified player session. If the player does not expose a suitable session, Friday sends one Previous button press, which can restart the current song.
 - Switch the ringer between silent, vibrate, and normal.
 - Turn the flashlight on or off.
-- Say “Raise the volume” or “Lower the volume” to change media volume by 20 percentage points. Give an amount, as in “Decrease the volume by 30%,” or name ring or alarm volume. “Set the volume to 50%” goes to a specific level. Unlock your phone to change volume. Friday confirms the level Android reports.
+- Say “Raise the volume” to add 20 percentage points to the current media volume. Give an amount, as in “Decrease the volume by 30%,” or name ring or alarm volume. Say “Increase the volume fully” for maximum or “Decrease the volume fully” for minimum. Friday reads back the level on your unlocked phone.
+- If your phone blocks hands-free media volume, start the optional Shizuku companion and open **Friday → Settings → Hands-free media volume → Allow access**. Choose **Allow all the time** if you want Friday to remember access. Friday can then use the volume keys when a direct change has no effect. After a reboot, start Shizuku again. [Shizuku setup](https://shizuku.rikka.app/guide/setup/)
+- In the debug build on Android 10 or later, **Settings → Volume panel test** offers a phone-only alternative. Agree to the disclosure, then enable **Friday media volume** in Android Accessibility. If Android ignores a media volume command, Friday opens the system panel, adjusts the English **Media volume** slider and checks the result. Disable the service in Accessibility to end the trial.
 - Open Airplane mode settings and tell you which switch to change. Android requires this final tap.
 - Run up to three supported actions in one request. Say “Turn off the flashlight, set media volume to half, and open Clock.”
 - Use Friday as the selected Android assistant, a Quick Settings tile, or a notification shortcut.
@@ -127,6 +129,8 @@ After an app update, tap the **Resume Hey Friday** notification to open **Start 
 Pause Hey Friday before changing **Settings → Start Friday → Wake sensitivity**. Standard uses the model’s calibrated cutoff. Higher sensitivity lowers it and can wake Friday during other speech.
 
 To investigate false wakes in a debug build, open **Settings → Start Friday → Wake audio tracker**. Start tracking for up to 15 minutes. Friday keeps the latest 16 clips, each with up to two seconds from before a wake, in private storage. Use Android debugging to retrieve those clips or delete them from the tracker menu.
+
+The local Vivo debug model uses the owner’s November 28 room recordings and labeled wake-tracker clips. On the Vivo, four reserved tracker clips triggered the previous model four times and the updated model zero times. Both models caught 17 of 19 recorded wake attempts.
 
 ## Privacy and permissions
 
