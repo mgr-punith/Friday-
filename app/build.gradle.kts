@@ -38,7 +38,7 @@ android {
     targetCompatibility = JavaVersion.VERSION_17
   }
   buildFeatures {
-    aidl = false
+    aidl = true
     compose = false
     buildConfig = true
     dataBinding = false
@@ -79,6 +79,8 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
 }
 
 dependencies {
+  implementation("dev.rikka.shizuku:api:13.1.5")
+  implementation("dev.rikka.shizuku:provider:13.1.5")
   implementation("androidx.credentials:credentials:1.6.0")
   implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
   implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")

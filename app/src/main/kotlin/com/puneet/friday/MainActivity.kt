@@ -156,6 +156,7 @@ open class MainActivity : Activity() {
         if (::orb.isInitialized) orb.onHostResume()
         if (compactSurface) DebugTools.onAssistantVisible(this)
         resumed = true
+        if (actionExecutor.awaitingVolumePanel) actionExecutor.resumeVolumePanel()
         if (replaceSpeakerOnResume) {
             replaceSpeakerOnResume = false
             // The old confirmation owns its remaining playback, with no Activity callbacks.
@@ -243,6 +244,12 @@ open class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        if (actionExecutor.awaitingVolumePanel) {
+            resumed = false
+            if (::orb.isInitialized) orb.onHostPause()
+            super.onPause()
+            return
+        }
         val wasAnswer = lastAnswer != null
         clearAnswer()
         permissionDialog?.dismiss()
@@ -311,6 +318,7 @@ open class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        actionExecutor.cancelVolumePanel()
         compactProgress.cancel()
         settingsPanel?.dismissPopups()
         if (settingsBackRegistered) settingsBack?.unregister()
@@ -705,6 +713,12 @@ open class MainActivity : Activity() {
     }
 
     private fun handlePrepared(request: Int, prepared: AndroidActionExecutor.Preparation) {
+        if (prepared is AndroidActionExecutor.Preparation.Ready) {
+            val started = android.os.SystemClock.elapsedRealtime()
+            if (actionExecutor.startMediaVolume(prepared.action, worker, { isCurrent(request) }) {
+                    onActionResult(it, android.os.SystemClock.elapsedRealtime() - started)
+                }) return
+        }
         if (prepared is AndroidActionExecutor.Preparation.Choice ||
             prepared is AndroidActionExecutor.Preparation.Ready && prepared.confirmationTarget != null) {
             compactProgress.cancel()
@@ -1160,6 +1174,7 @@ open class MainActivity : Activity() {
     }
 
     private fun cancelVoiceWork(resetUi: Boolean, preserveConfirmation: Boolean = false) {
+        actionExecutor.cancelVolumePanel()
         currentAction = null
         compactProgress.cancel()
         answerSetupOutcome = null

@@ -124,7 +124,7 @@ const DEVICE_CONTROLS = [
   },
   {
     name: "set_volume",
-    description: "Set media, ring, or alarm volume to a specific level, such as 'set volume to 50%'. Use media when no stream is named. Do not use for relative changes.",
+    description: "Set media, ring, or alarm volume to a specific level. Increasing fully means 100, decreasing fully means 0. Use media when no stream is named. Do not use for relative changes.",
     parameters: {
       type: "object",
       properties: {
@@ -136,7 +136,7 @@ const DEVICE_CONTROLS = [
   },
   {
     name: "adjust_volume",
-    description: "Raise or lower the current volume, such as 'raise the volume' or 'decrease the volume by 30%'. Use media when no stream is named. Use set_volume for an explicit target level such as 'raise the volume to 50%'.",
+    description: "Raise or lower the current volume by an amount. Use media when no stream is named. Use set_volume for an explicit target level or maximum volume.",
     parameters: {
       type: "object",
       properties: {

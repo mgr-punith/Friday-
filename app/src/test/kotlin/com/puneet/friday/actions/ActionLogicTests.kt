@@ -190,9 +190,40 @@ object ActionLogicTests {
         expect(volume.adjustedLevel(4, VolumeDirection.DOWN, 30) == 1, "Lower by 30 points from the current level")
         expect(volume.adjustedLevel(8, VolumeDirection.UP, 50) == 10 &&
             volume.adjustedLevel(2, VolumeDirection.DOWN, 30) == 0, "Clamp relative changes at both limits")
+        val vivoVolume = VolumeRange(0, 15)
+        expect(vivoVolume.levelFor(47) == 7 && vivoVolume.percentAt(7) == 47,
+            "The Vivo speaker represents 47 percent at step 7 of 15")
+        expect(vivoVolume.adjustedLevel(8, VolumeDirection.UP, 20) == 11,
+            "A default increase from step 8 of 15 adds three steps")
+        var mediaLevel = 7
+        fun stepTo(target: Int) = stepToVolume(target, { mediaLevel }) { raise, before ->
+            expect(before == mediaLevel, "Read the current media level before each key")
+            mediaLevel += if (raise) 1 else -1
+            true
+        }
+        stepTo(10)
+        expect(mediaLevel == 10, "Stop at the original 20-point target")
+        stepTo(0)
+        expect(mediaLevel == 0, "Step down to silence")
+        stepTo(15)
+        expect(mediaLevel == 15, "Step up to maximum")
+        var keys = 0
+        stepToVolume(15, { mediaLevel }) { _, _ -> keys++; true }
+        expect(keys == 0, "A direct change already at its target sends no keys")
+        stepToVolume(8, { mediaLevel }) { _, _ -> keys++; true }
+        expect(keys == 1, "Stop after a key that did not move media volume")
+        stepToVolume(8, { mediaLevel }) { _, _ -> keys++; mediaLevel = 6; true }
+        expect(keys == 2 && mediaLevel == 6, "Stop when another change passes the target")
+        stepToVolume(10, { mediaLevel }) { _, _ -> keys++; false }
+        expect(keys == 3, "Stop if the request ends or Shizuku disconnects")
+        expect(vivoVolume.adjustedLevel(9, VolumeDirection.DOWN, 30) == 5,
+            "Subtract 30 from 60% and round the 30% target to the nearest step")
+        expect(vivoVolume.adjustedLevel(0, VolumeDirection.UP, 20) == 3,
+            "Raising from muted media volume targets 20%")
         val alarmVolume = VolumeRange(1, 6)
         expect(alarmVolume.adjustedLevel(2, VolumeDirection.UP, 50) == 5 &&
-            alarmVolume.adjustedLevel(5, VolumeDirection.DOWN, 50) == 2, "Round volume steps equally in both directions")
+            alarmVolume.adjustedLevel(5, VolumeDirection.DOWN, 50) == 3,
+            "Round the target percentage with a nonzero minimum")
         expect(alarmVolume.adjustedLevel(2, VolumeDirection.UP, 1) == 2, "A change under half a step leaves the volume alone")
         expect(alarmVolume.adjustedLevel(0, VolumeDirection.UP, 20) == 2 && alarmVolume.percentAt(0) == 0,
             "A muted stream may report zero even when its minimum step is higher")

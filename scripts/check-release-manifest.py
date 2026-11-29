@@ -19,6 +19,8 @@ for path in manifest_files:
     assert activities["com.puneet.friday.MainActivity"].get(android + "enableOnBackInvokedCallback") == "true", "Launcher must enable native predictive Back"
     assert "com.puneet.friday.SettingsActivity" not in activities, "Settings must share the launcher Activity"
     assert not any("AudioEvalImport" in name for name in activities), "Release includes recording importer"
+    assert not any(service.get(android + "name", "").endswith(".MediaVolumePanelService")
+                   for service in application.findall("service")), "Release includes the debug volume panel service"
 for apk in Path("app/build/outputs/apk/release").glob("*.apk"):
     check_apk(apk)
 print("Release assistant entry points stay private")

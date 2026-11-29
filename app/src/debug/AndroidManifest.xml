@@ -4,7 +4,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- Keep the microphone prerequisite beside the debug-only service for lint. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <queries><intent><action android:name="android.settings.panel.action.VOLUME" /></intent></queries>
     <application>
+        <service android:name=".actions.MediaVolumePanelService" android:exported="true"
+            android:label="@string/volume_panel_name" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/media_volume_accessibility" />
+        </service>
         <activity android:name=".ActionDebugActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".debug.wake.WakeUsageActivity" android:exported="true" android:label="Start Friday" />
         <activity android:name=".debug.wake.WakeSwitchActivity" android:exported="false" android:label="Start Friday" />

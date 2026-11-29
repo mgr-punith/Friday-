@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import com.puneet.friday.actions.AndroidActionExecutor
 import com.puneet.friday.actions.MusicApps
+import com.puneet.friday.actions.ShizukuVolume
 import com.puneet.friday.actions.DeviceLock
 import com.puneet.friday.entry.AssistantSettings
 import com.puneet.friday.entry.EntryPointPolicy
@@ -22,6 +23,7 @@ import com.puneet.friday.ui.AnchoredPopup
 import com.puneet.friday.ui.SettingsGroup
 import com.puneet.friday.ui.SettingsRow
 import com.puneet.friday.auth.AccountStore
+import rikka.shizuku.Shizuku
 
 class SettingsPanel(private val activity: Activity, onAccount: () -> Unit, onBack: () -> Unit, onPermissions: () -> Unit) {
     private val popup = AnchoredPopup(activity)
@@ -34,6 +36,8 @@ class SettingsPanel(private val activity: Activity, onAccount: () -> Unit, onBac
     private val assistantFallbackGroup: SettingsGroup
     private val playerExecutor = AndroidActionExecutor(activity)
     private val musicButton: SettingsRow
+    private val volumeButton: SettingsRow
+    private var volumeDialog: android.app.Dialog? = null
     private var musicDialog: android.app.Dialog? = null
     private var playerLookup = 0
     private val answersButton: SettingsRow
@@ -75,6 +79,25 @@ class SettingsPanel(private val activity: Activity, onAccount: () -> Unit, onBac
         }
         musicButton = SettingsRow(activity, "Default music app", icon = R.drawable.ic_sound) { chooseMusicApp() }
         phone.addRow(musicButton)
+        volumeButton = SettingsRow(activity, "Hands-free media volume", icon = R.drawable.ic_sound) { configureVolume() }
+        phone.addRow(volumeButton)
+        val permissionResult = Shizuku.OnRequestPermissionResultListener { code, _ ->
+            if (code == ShizukuVolume.PERMISSION_REQUEST) updateVolume()
+        }
+        val binderReady = Shizuku.OnBinderReceivedListener { updateVolume() }
+        val binderDied = Shizuku.OnBinderDeadListener { updateVolume() }
+        volumeButton.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                Shizuku.addRequestPermissionResultListener(permissionResult)
+                Shizuku.addBinderReceivedListenerSticky(binderReady)
+                Shizuku.addBinderDeadListener(binderDied)
+            }
+            override fun onViewDetachedFromWindow(v: View) {
+                Shizuku.removeRequestPermissionResultListener(permissionResult)
+                Shizuku.removeBinderReceivedListener(binderReady)
+                Shizuku.removeBinderDeadListener(binderDied)
+            }
+        })
         phone.addRow(answersButton)
         content.addView(phone, AppUi.params(activity, 16))
         val debug = SettingsGroup(activity)
@@ -95,8 +118,43 @@ class SettingsPanel(private val activity: Activity, onAccount: () -> Unit, onBac
         }
         musicButton.setValue(playerLabel?.toString() ?: "Choose an app")
         updateReadyNotificationButton()
+        updateVolume()
         updateAssistantButton()
         answersButton.setValue(if (AnswerConsent.isAllowed(activity)) "On" else "Off")
+    }
+
+    private fun updateVolume() {
+        volumeButton.setValue(when (ShizukuVolume.access()) {
+            ShizukuVolume.Access.GRANTED -> "Shizuku connected"
+            ShizukuVolume.Access.NEEDS_PERMISSION -> "Allow access"
+            ShizukuVolume.Access.STOPPED -> "Standard Android control"
+        })
+    }
+
+    private fun configureVolume() {
+        if (DeviceLock.isLocked(activity)) return
+        val manager = activity.packageManager.getLaunchIntentForPackage(ShizukuVolume.MANAGER)
+        val access = ShizukuVolume.access()
+        val request = access == ShizukuVolume.Access.NEEDS_PERMISSION &&
+            runCatching { !Shizuku.shouldShowRequestPermissionRationale() }.getOrDefault(false)
+        val message = when {
+            access == ShizukuVolume.Access.GRANTED -> "Friday uses Shizuku if Android blocks a spoken media volume change. You can revoke Friday’s access in Shizuku."
+            request -> "If Android blocks a media volume change, Friday can use Shizuku to press the volume keys. Allow Friday access once."
+            access == ShizukuVolume.Access.NEEDS_PERMISSION -> "In Shizuku, open Authorized applications and allow Friday to use the volume keys."
+            manager != null -> "Open Shizuku and start it, then return here to allow Friday access. Start Shizuku again after a phone restart."
+            else -> "If your phone blocks spoken media volume changes, install Shizuku and start it. Then return here to allow Friday access."
+        }
+        volumeDialog = FridayDialog.show(activity, "Hands-free media volume", message,
+            positive = if (request) "Allow access" else if (manager != null) "Open Shizuku" else "Setup guide",
+            negative = "Close",
+        ) {
+            try {
+                if (request) Shizuku.requestPermission(ShizukuVolume.PERMISSION_REQUEST)
+                else activity.startActivity(manager ?: Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://shizuku.rikka.app/guide/setup/")))
+            } catch (_: RuntimeException) {
+                showSettingsError("Open Shizuku on your phone and check that it is running.")
+            }
+        }
     }
 
     private fun chooseMusicApp() {
@@ -125,6 +183,8 @@ class SettingsPanel(private val activity: Activity, onAccount: () -> Unit, onBac
     }
 
     fun dismissPopups() {
+        volumeDialog?.dismiss()
+        volumeDialog = null
         playerLookup++
         musicDialog?.dismiss()
         musicDialog = null

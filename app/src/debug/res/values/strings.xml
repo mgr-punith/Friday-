@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="volume_panel_name">Friday media volume</string>
+    <string name="volume_panel_disclosure">For a media volume command, Friday opens Android’s volume panel, reads the Media volume slider and moves it to the requested level. The panel opens briefly. Its contents stay on this phone.</string>
     <string name="wake_usage_pause">Pause Hey Friday</string>
 </resources>

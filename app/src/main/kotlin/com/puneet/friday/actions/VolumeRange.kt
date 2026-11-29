@@ -5,16 +5,25 @@ import kotlin.math.roundToInt
 internal class VolumeRange(private val minimum: Int, private val maximum: Int) {
     private val span = maximum - minimum
 
-    fun levelFor(percent: Int): Int = minimum + stepsFor(percent)
+    fun levelFor(percent: Int): Int = minimum + (span * percent.toDouble() / 100.0).roundToInt()
 
     fun adjustedLevel(current: Int, direction: VolumeDirection, percent: Int): Int {
-        val steps = stepsFor(percent)
-        val level = current.coerceIn(minimum, maximum)
-        val target = if (direction == VolumeDirection.UP) level + steps else level - steps
-        return target.coerceIn(minimum, maximum)
+        val currentPercent = percentAt(current)
+        val targetPercent = if (direction == VolumeDirection.UP) currentPercent + percent else currentPercent - percent
+        return levelFor(targetPercent.coerceIn(0, 100))
     }
 
     fun percentAt(level: Int): Int = ((level.coerceIn(minimum, maximum) - minimum) * 100.0 / span).roundToInt()
+}
 
-    private fun stepsFor(percent: Int): Int = (span * percent.toDouble() / 100.0).roundToInt()
+/** Stop if a key is ignored, changes another stream or passes the target. */
+internal fun stepToVolume(target: Int, read: () -> Int, step: (raise: Boolean, before: Int) -> Boolean) {
+    var before = read()
+    val raise = target > before
+    while (if (raise) before < target else before > target) {
+        if (!step(raise, before)) return
+        val after = read()
+        if (if (raise) after <= before else after >= before) return
+        before = after
+    }
 }

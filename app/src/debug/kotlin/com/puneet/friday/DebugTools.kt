@@ -87,6 +87,18 @@ internal object DebugTools {
     }
     fun licenseAssets() = listOf("Hey Friday wake detector" to "wake-trial-licenses.txt")
     fun addSettings(activity: Activity, content: SettingsGroup) {
+        if (Build.VERSION.SDK_INT >= 29) content.addRow(SettingsRow(activity, "Volume panel test", icon = R.drawable.ic_sound) {
+            if (!DeviceLock.isLocked(activity)) {
+                FridayDialog.show(activity, "Use Android’s volume panel?", activity.getString(R.string.volume_panel_disclosure),
+                    positive = "Agree and open settings", negative = "Cancel") {
+                    val settings = Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    if (settings.resolveActivity(activity.packageManager) != null) {
+                        activity.getSharedPreferences("volume_panel", 0).edit().putBoolean("allowed", true).apply()
+                        activity.startActivity(settings)
+                    }
+                }
+            }
+        })
         content.addRow(SettingsRow(activity, "Try a phone action", icon = R.drawable.ic_phone_action) {
             activity.startActivity(Intent(activity, ActionDebugActivity::class.java))
         })
